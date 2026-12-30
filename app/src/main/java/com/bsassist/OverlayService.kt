@@ -2,6 +2,7 @@ package com.bsassist
 
 import android.app.*
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -23,15 +24,29 @@ class OverlayService : Service() {
     private var wm: WindowManager? = null
     private var view: View? = null
     private val handler = Handler(Looper.getMainLooper())
+    private val CHANNEL = "bs"
+
+    private fun ensureChannel() {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "BS Assist", NotificationManager.IMPORTANCE_LOW))
+        }
+    }
+
+    private fun buildNotification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL)
+            .setContentTitle("BS Assist")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .build()
 
     override fun onCreate() {
         super.onCreate()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("bs", "BS Assist", NotificationManager.IMPORTANCE_LOW))
-        startForeground(1, NotificationCompat.Builder(this, "bs")
-            .setContentTitle("BS Assist")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .build())
+        ensureChannel()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(1, buildNotification())
+        }
         wm = getSystemService(WindowManager::class.java)
         val inflater = getSystemService(LayoutInflater::class.java)
         view = inflater.inflate(R.layout.overlay, null)
