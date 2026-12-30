@@ -26,6 +26,15 @@ class OverlayService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val CHANNEL = "bs"
 
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            vDisplay?.release()
+            vDisplay = null
+            reader?.close()
+            reader = null
+        }
+    }
+
     private fun ensureChannel() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -64,14 +73,24 @@ class OverlayService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val code = intent?.getIntExtra("resultCode", 0) ?: 0
         val data = intent?.getParcelableExtra<Intent>("data") ?: return START_NOT_STICKY
+
         val mpm = getSystemService(MediaProjectionManager::class.java)
         projection = mpm.getMediaProjection(code, data)
+        projection?.registerCallback(projectionCallback, handler)
+
         val dm = resources.displayMetrics
         reader = ImageReader.newInstance(dm.widthPixels, dm.heightPixels, PixelFormat.RGBA_8888, 2)
-        vDisplay = projection?.createVirtualDisplay("bs", dm.widthPixels, dm.heightPixels, dm.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, handler)
+        vDisplay = projection?.createVirtualDisplay(
+            "bs", dm.widthPixels, dm.heightPixels, dm.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            reader?.surface, null, handler
+        )
+
         handler.post(object : Runnable {
-            override fun run() { tick(); handler.postDelayed(this, 4) }
+            override fun run() {
+                tick()
+                handler.postDelayed(this, 4)
+            }
         })
         return START_STICKY
     }
@@ -81,14 +100,23 @@ class OverlayService : Service() {
         try {
             AutoService.recentAim = view?.findViewById<CheckBox>(R.id.cbAim)?.isChecked == true
             AutoService.recentDodge = view?.findViewById<CheckBox>(R.id.cbDodge)?.isChecked == true
-        } finally { img.close() }
+        } finally {
+            img.close()
+        }
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacksAndMessages(null)
-        vDisplay?.release(); reader?.close(); projection?.stop()
+        projection?.unregisterCallback(projectionCallback)
+        vDisplay?.release()
+        vDisplay = null
+        reader?.close()
+        reader = null
+        projection?.stop()
+        projection = null
         view?.let { wm?.removeView(it) }
     }
+
     override fun onBind(intent: Intent?) = null
 }
